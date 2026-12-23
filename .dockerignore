@@ -1,0 +1,5 @@
+*
+!caspi/
+!caspi/*.py
+!requirements.txt
+caspi/__pycache__/

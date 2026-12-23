@@ -1,0 +1,22 @@
+services:
+  caspi:
+    build: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATA_DIR: /app/data
+    volumes:
+      - caspi-data:/app/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-m", "caspi.health"]
+      interval: 1m
+      timeout: 10s
+      start_period: 3m
+      retries: 3
+volumes:
+  caspi-data:
