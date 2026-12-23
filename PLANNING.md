@@ -29,6 +29,8 @@ Start with a one-week sprint and one outcome. Agree on dates at kickoff. Each da
 
 **At kickoff**, the project owner chooses what students should be able to do, sets the priority and defines what would count as success. Codex breaks the work into small changes, names dependencies and tests them. The student tester handles school sign-in and private feed checks locally.
 
+**Practice leading a sprint.** The project owner drafts a goal in their own words. Try “By the end of this sprint, a student can ___ even when ___. We'll show it by ___.” Pick one P0 task, delegate it and name one thing to defer. Codex checks the scope, explains a design trade-off and shows the test. At review, use the [engineering notes](docs/engineering-practice.md) to record one lesson for the next sprint.
+
 **For a handoff**, name the task, owner, outcome, constraints and proof. Here's a sample handoff.
 
 > Start RSS-01 in issue #1. Build only the local feed check. Test a valid feed, an empty feed and a login page with invented data. Keep credentials private and Discord silent. Show the test results and what I should verify locally.

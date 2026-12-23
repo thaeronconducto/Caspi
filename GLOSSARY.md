@@ -4,6 +4,16 @@ Caspi helps a student notice new coursework in Discord and follow it through to 
 
 ## Language
 
+### Students and courses
+
+**Student profile**:
+One student's courses, preferences, private destinations and reminder history in Caspi. Each classmate can have a different **Deadline** for the same assignment.
+_Avoid_: Server, bot account
+
+**Announcement subscription**:
+A student's choice to follow each **Announcement** in one course or group. Each subscription has its own history, even when two students follow the same course.
+_Avoid_: Feed URL, course enrollment
+
 ### Coursework
 
 **Announcement**:
@@ -13,6 +23,10 @@ _Avoid_: Ping, reminder
 **Deadline**:
 The date and time an assignment or quiz is due for a particular student. A personal extension may give two classmates different deadlines.
 _Avoid_: Closing time
+
+**Calendar date**:
+The day shown for coursework in a student's calendar. A date without a time leaves the exact **Deadline** uncertain.
+_Avoid_: Confirmed deadline
 
 **Closing time**:
 The point when Canvas stops accepting attempts from the student. It can fall after the **Deadline** or be unspecified.
@@ -31,6 +45,10 @@ Work that remains outstanding after its **Deadline**. It may still be possible t
 _Avoid_: Closed work
 
 ### Discord
+
+**Announcement alert**:
+A notice Caspi sends to a student about an **Announcement**. Two students can receive separate alerts for the same post.
+_Avoid_: Announcement, urgent reminder
 
 **Dashboard**:
 The persistent Discord message that shows the student's current coursework and updates in place.

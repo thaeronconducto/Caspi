@@ -21,6 +21,11 @@ A student can ...
 - **Depends on** —
 - **Out of scope** —
 
+## Design practice
+
+- **Student rule** — Give one example using the project glossary.
+- **Information Expert** — Which part knows enough to decide? What should it delegate?
+
 ## Acceptance checks
 
 - [ ] Describe the expected result of one ordinary use.
@@ -30,5 +35,6 @@ A student can ...
 ## Handoff
 
 - **Evidence** — Link the change and record test results.
+- **Lesson** — What changed in our understanding, and which test shows why?
 - **Still unverified or blocked** —
 - **Next task** —
