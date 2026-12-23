@@ -34,6 +34,7 @@ class Task:
     eligible: bool | None
     status: str
     submitted: int | None
+    date_only: bool = False
 
     def closed(self, now):
         return bool(
@@ -75,6 +76,11 @@ class State:
     until: int = 0
     missed_changes: dict = field(default_factory=dict)
     last_mode: str = "active"
+
+    @property
+    def calendar_only(self):
+        # Canvas API student IDs are positive. Calendar feeds use a negative local ID.
+        return self.student < 0
 
     def mode(self, now):
         if self.override and (not self.until or self.until > now):
@@ -138,7 +144,9 @@ def detail(state, t, now):
         if status == "unknown":
             info.append("Check in Canvas")
         if t.due:
-            info.append(f"<t:{t.due}:f>")
+            info.append(
+                local(t.due).strftime("%d %b · time unknown") if t.date_only else f"<t:{t.due}:f>"
+            )
         if t.closed(now):
             info.append("Unavailable")
         elif t.due and t.due < now:
@@ -203,6 +211,11 @@ def sections(state, now, view="dashboard"):
                 "Closed or unavailable",
             ],
         }[view]
+        if state.calendar_only and label == "Overdue":
+            # The feed does not say whether this work is already submitted.
+            label = "Past dates · check Canvas"
+            labels.remove("Overdue")
+            labels.append(label)
         if label not in labels:
             continue
         groups.setdefault((labels.index(label), label), []).append(task)
@@ -245,7 +258,7 @@ def eligible(state, t, now):
     action = state.controls.get(t.key, {})
     if action.get("mute") or action.get("until", 0) > now:
         return False
-    return not (t.deadline and t.deadline <= now and not state.overdue)
+    return not (t.deadline and t.deadline <= now and (state.calendar_only or not state.overdue))
 
 
 def summary(state, now):
@@ -256,6 +269,10 @@ def summary(state, now):
     lines = [detail(state, t, now) for t in tasks[:10]]
     if len(tasks) > 10:
         lines.append(f"+{len(tasks) - 10} more · use /work")
+    if state.calendar_only:
+        return "Calendar dates · submission status unknown. Use /work to mark done.\n" + (
+            "\n".join(lines) or "No upcoming dates with reminders enabled."
+        )
     return "\n".join(lines) or "No outstanding work with reminders enabled."
 
 
@@ -284,7 +301,7 @@ def notices(state, now):
         yield Notice(recap, title, summary(state, now), silent=clock.hour == 3)
     for task in state.tasks.values():
         deadline = task.deadline
-        if not deadline or not eligible(state, task, now):
+        if task.date_only or not deadline or not eligible(state, task, now):
             continue
         left = deadline - now
         if left > DAY or (mode == "quiet" and not 0 < left <= 10800):

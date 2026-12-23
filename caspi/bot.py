@@ -10,6 +10,7 @@ import aiohttp
 import discord
 from discord import app_commands as app
 
+from .calendar_feed import CalendarFeed
 from .canvas import Canvas
 from .core import MANILA, Notice, dashboard, detail
 from .delivery import ROUTES, Delivery, card, configure, other_admins
@@ -52,7 +53,7 @@ class PrivateTree(app.CommandTree):
 
 
 class Caspi(discord.Client):
-    def __init__(self, owner, db, base, token, server=0):
+    def __init__(self, owner, db, base, token, server=0, *, calendar_url=None):
         super().__init__(
             intents=discord.Intents(guilds=True), allowed_mentions=discord.AllowedMentions.none()
         )
@@ -62,6 +63,7 @@ class Caspi(discord.Client):
             raise ValueError("Configured server differs from saved server.")
         self.lock = asyncio.Lock()
         self.base, self.token = base, token
+        self.calendar_url = calendar_url
         self.output = Delivery(self, owner, self.state)
         self.tree = PrivateTree(self)
         self.session = self.worker = None
@@ -73,9 +75,11 @@ class Caspi(discord.Client):
 
     async def setup_hook(self):
         self.session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=25))
-        self.monitor = Monitor(
-            self.state, Canvas(self.session, self.base, self.token), self.output, self.save
-        )
+        if self.calendar_url:
+            source = CalendarFeed(self.session, self.base, self.calendar_url)
+        else:
+            source = Canvas(self.session, self.base, self.token)
+        self.monitor = Monitor(self.state, source, self.output, self.save)
         guild = discord.Object(self.server) if self.server else None
         if guild:
             self.tree.copy_global_to(guild=guild)
@@ -229,7 +233,9 @@ def register(client):
                 "",
                 audience,
                 f"**Delivery**  ·  {destination}",
-                "Inbox and discussion alerts always go to DMs. Canvas credentials stay on the host.",
+                "Calendar only · Dated coursework and reminders. Check submissions manually in Canvas."
+                if client.calendar_url
+                else "Inbox and discussion alerts always go to DMs. Canvas credentials stay on the host.",
                 "Run /setup with four channels to reuse them. Unselected channels stay untouched.",
             ]
         )
@@ -242,8 +248,9 @@ def register(client):
     async def show(i, view):
         if not s.checked:
             return await reply(i, "No successful Canvas check yet. Use /setup or /status.")
+        title = "Past dates" if client.calendar_url and view == "overdue" else view.title()
         text = status(s, now()) + "\n\n" + dashboard(s, now(), view)
-        await i.response.send_message(embed=card("Caspi  ·  " + view.title(), text), ephemeral=True)
+        await i.response.send_message(embed=card("Caspi  ·  " + title, text), ephemeral=True)
 
     @tree.command(name="dashboard", description="Show your current dashboard privately")
     async def dashboard_command(i: discord.Interaction):
@@ -263,6 +270,11 @@ def register(client):
 
     @tree.command(description="See recently changed course materials and announcements")
     async def recent(i: discord.Interaction):
+        if client.calendar_url:
+            return await reply(
+                i,
+                "The calendar feed excludes announcements and course materials. Use /week for dated coursework.",
+            )
         items = [item for item in s.feed.values() if item["kind"] not in ("Discussion", "Inbox")]
         items.sort(key=lambda t: t.get("version") or "", reverse=True)
         await i.response.send_message(

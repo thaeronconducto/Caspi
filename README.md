@@ -19,7 +19,28 @@ Run the demo whenever you want to preview a sample dashboard and a 3 AM reminder
 
 The demo prints sample coursework in Terminal and exits. It uses no credentials or network connections.
 
-## Check Canvas before setting up Discord
+## Connect a Canvas source
+
+Use one source per installation. The check commands print counts and send no Discord messages.
+
+### Calendar Feed · works without a personal API token
+
+If your school offers a [Calendar Feed](https://community.instructure.com/en/instructure/kb/articles/662804-unknown), open **Canvas → Calendar → Calendar Feed** in a desktop browser. Copy your personal HTTPS subscription link ending in `.ics`. Anyone with the link may be able to read your calendar, so keep it private.
+
+Run the following command from the project directory. Check the school address shown, then paste the link at the hidden prompt. Caspi never saves a link entered at this prompt.
+
+```sh
+.venv/bin/python -m caspi --check-calendar
+```
+
+If the check succeeds, compare the counts with your Canvas calendar before relying on alerts. Only courses with recognizable, dated coursework in the feed are counted. To run the bot, set `CANVAS_CALENDAR_URL` in the local `.env` file described below and leave `CANVAS_TOKEN` empty. The feed must come from the configured `CANVAS_URL` site. Use a separate data directory if you change sources.
+
+- Caspi imports dated assignments and quizzes it can identify, skips personal calendar events and watches for changed dates. Feed updates can lag behind Canvas.
+- Use `/work` and choose **done** to stop reminders locally. Past dates stay available for review while the feed includes them. Caspi cannot verify submissions or late availability from a calendar.
+- A date without a time appears in the summary without an hourly alert. Announcements, messages, files, undated assignments and modules require approved API access.
+- If your institution also limits calendar sharing, ask your Canvas administrator about approved integration options.
+
+### Canvas API · for authorized personal testing
 
 1. Confirm that the Canvas origin matches your school. Caspi defaults to `https://dlsu.instructure.com`. For another institution, set `CANVAS_URL` in your local `.env` first.
 2. If your institution permits personal API testing, open **Account → Settings → Approved Integrations**. Follow the [Canvas token guide](https://community.instructure.com/en/instructure/kb/articles/662901-how-do-i-manage-api-access-tokens-in-my-user-account) to generate a short-lived token for your own account. If the button is unavailable, check with your institution.

@@ -16,6 +16,7 @@ import aiohttp
 import discord
 from dotenv import load_dotenv
 
+from .calendar_feed import CalendarFeed, private_url
 from .canvas import Canvas, CanvasError, assignment
 from .core import MANILA, State, Storage, dashboard, local, notices
 
@@ -68,8 +69,17 @@ def demo():
     print("\nSample data only. No messages sent.")
 
 
-async def check(base, token):
+async def check(base, token, calendar_url=None):
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=25)) as session:
+        if calendar_url:
+            snap = await CalendarFeed(session, base, calendar_url).read(State(), int(time.time()))
+            print(
+                f"Calendar connected · {len(snap.courses)} course calendars · {len(snap.tasks)} dated requirements"
+            )
+            print(
+                "Calendar only. Submission status, undated work and announcements are unavailable."
+            )
+            return
         snap = await Canvas(session, base, token).read(State(), int(time.time()))
         print(
             f"Canvas connected · {len(snap.courses)} active courses · {len(snap.tasks)} requirements"
@@ -90,6 +100,11 @@ def main():
     options = parser.add_mutually_exclusive_group()
     options.add_argument("--demo", action="store_true", help="Preview sample coursework offline")
     options.add_argument("--check", action="store_true", help="Check Canvas read access only")
+    options.add_argument(
+        "--check-calendar",
+        action="store_true",
+        help="Test a private Canvas Calendar Feed without an API token",
+    )
     args = parser.parse_args()
     if args.demo:
         return demo()
@@ -100,26 +115,46 @@ def main():
         Canvas(None, base, token)
     except ValueError:
         raise SystemExit("Set CANVAS_URL to your school's HTTPS origin.") from None
-    if args.check and not token and sys.stdin.isatty():
+    calendar_url = os.getenv("CANVAS_CALENDAR_URL", "").strip()
+    if token and calendar_url and not args.check_calendar:
+        raise SystemExit(
+            "Configure one source. Leave either CANVAS_TOKEN or CANVAS_CALENDAR_URL empty."
+        )
+    checking = args.check or args.check_calendar
+    calendar_mode = args.check_calendar or bool(calendar_url)
+    credential = calendar_url if calendar_mode else token
+    if checking and not credential and sys.stdin.isatty():
+        label = "Canvas Calendar Feed URL" if calendar_mode else "Canvas test token"
         print(f"Read-only Canvas check for {base}. No Discord messages will be sent.")
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("error", getpass.GetPassWarning)
-                token = getpass.getpass("Canvas test token (hidden, not saved): ").strip()
+                credential = getpass.getpass(f"{label} (hidden, not saved): ").strip()
         except (EOFError, KeyboardInterrupt, getpass.GetPassWarning):
             raise SystemExit("Check cancelled.") from None
-        if not token:
-            raise SystemExit("Check cancelled. No token entered.")
-    if not token:
-        raise SystemExit("Set CANVAS_TOKEN privately in .env. Use --demo for an offline preview.")
-    if args.check:
+        if not credential:
+            raise SystemExit("Check cancelled. No value entered.")
+    if not credential:
+        raise SystemExit(
+            "Set CANVAS_CALENDAR_URL or CANVAS_TOKEN privately in .env. Use --demo for an offline preview."
+        )
+    if calendar_mode:
+        calendar_url = credential
+        token = None
         try:
-            asyncio.run(check(base, token))
+            private_url(base, calendar_url)
         except CanvasError as exc:
             raise SystemExit(str(exc)) from None
-        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError):
+    else:
+        token = credential
+    if checking:
+        try:
+            asyncio.run(check(base, token, calendar_url))
+        except CanvasError as exc:
+            raise SystemExit(str(exc)) from None
+        except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, OSError):
             raise SystemExit(
-                "Canvas connection or response failed. Check CANVAS_URL, connectivity and permissions."
+                "Canvas connection or response failed. Check the school address, connectivity and permissions."
             ) from None
         return
     from .bot import Caspi
@@ -133,7 +168,9 @@ def main():
     storage = Storage(os.getenv("DATA_DIR") or "data", owner, base)
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("discord").setLevel(logging.ERROR)
-    client = Caspi(owner, storage, base, token, numeric("DISCORD_GUILD_ID", "0"))
+    client = Caspi(
+        owner, storage, base, token, numeric("DISCORD_GUILD_ID", "0"), calendar_url=calendar_url
+    )
     try:
         client.run(discord_token, log_handler=None)
     except discord.LoginFailure:

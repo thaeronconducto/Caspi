@@ -68,6 +68,8 @@ def status(state, now):
         if state.restricted
         else ""
     )
+    if state.calendar_only:
+        note += "\nCalendar only · Check submission status in Canvas. Use /work to mark done."
     if state.error:
         note += f"\n⚠️ Stale · {state.error}"
     if state.delivery_error:
