@@ -46,6 +46,18 @@ class Task:
     def deadline(self):
         return min(filter(None, (self.due, self.close)), default=None)
 
+    def past(self, now):
+        if not self.deadline:
+            return False
+        if self.date_only:
+            return local(self.deadline).date() < local(now).date()
+        return self.deadline <= now
+
+    def due_text(self):
+        if self.date_only:
+            return local(self.due).strftime("%d %b · time unknown")
+        return f"<t:{self.due}:f>"
+
 
 @dataclass
 class State:
@@ -63,6 +75,7 @@ class State:
     dashboard_id: int = 0
     dashboard_channel: int = 0
     student: int = 0
+    calendar_entries: int | None = None
     feed: dict = field(default_factory=dict)
     restricted: list = field(default_factory=list)
     controls: dict = field(default_factory=dict)
@@ -124,6 +137,17 @@ class State:
             return "manual"
         return t.status
 
+    def work_items(self, now):
+        """Keep old calendar dates from crowding out upcoming work in autocomplete."""
+
+        def priority(t):
+            finished = self.status(t) in ("submitted", "excused", "manual")
+            if self.calendar_only and t.past(now):
+                return finished, True, -t.deadline
+            return finished, False, t.deadline or 10**12
+
+        return sorted(self.tasks.values(), key=priority)
+
 
 def line(state, t):
     return f"**{clean(state.courses[t.course], 18)}** · [{clean(t.name, 54)}]({t.url})"
@@ -144,9 +168,7 @@ def detail(state, t, now):
         if status == "unknown":
             info.append("Check in Canvas")
         if t.due:
-            info.append(
-                local(t.due).strftime("%d %b · time unknown") if t.date_only else f"<t:{t.due}:f>"
-            )
+            info.append(t.due_text())
         if t.closed(now):
             info.append("Unavailable")
         elif t.due and t.due < now:
@@ -161,7 +183,36 @@ def detail(state, t, now):
     return line(state, t) + (" · " + " · ".join(info) if info else "")
 
 
+PAST_DATES = "Past dates · check Canvas"
+
+
 def sections(state, now, view="dashboard"):
+    labels = {
+        "dashboard": [
+            "Overdue",
+            "Today",
+            "Next 7 days",
+            "No deadline",
+            "Recently submitted",
+            "Manually completed",
+        ],
+        "week": ["Overdue", "Today", "Next 7 days"],
+        "today": ["Today", "Overdue"],
+        "overdue": ["Overdue", "Closed or unavailable"],
+        "all": [
+            "Overdue",
+            "Today",
+            "Next 7 days",
+            "No deadline",
+            "Later",
+            "Recently submitted",
+            "Manually completed",
+            "Closed or unavailable",
+        ],
+    }[view]
+    if state.calendar_only and view in ("dashboard", "overdue", "all"):
+        # A past date in the feed does not establish that the student missed the work.
+        labels.append(PAST_DATES)
     groups = {}
     today = local(now).date()
     for task in sorted(state.tasks.values(), key=lambda t: t.deadline or 10**12):
@@ -178,7 +229,7 @@ def sections(state, now, view="dashboard"):
             label = "Manually completed"
         elif task.closed(now):
             label = "Closed or unavailable"
-        elif deadline and deadline <= now:
+        elif task.past(now):
             label = "Overdue"
         elif days == 0:
             label = "Today"
@@ -188,55 +239,72 @@ def sections(state, now, view="dashboard"):
             label = "Next 7 days"
         else:
             label = "Later"
-        labels = {
-            "dashboard": [
-                "Overdue",
-                "Today",
-                "Next 7 days",
-                "No deadline",
-                "Recently submitted",
-                "Manually completed",
-            ],
-            "week": ["Overdue", "Today", "Next 7 days"],
-            "today": ["Today", "Overdue"],
-            "overdue": ["Overdue", "Closed or unavailable"],
-            "all": [
-                "Overdue",
-                "Today",
-                "Next 7 days",
-                "No deadline",
-                "Later",
-                "Recently submitted",
-                "Manually completed",
-                "Closed or unavailable",
-            ],
-        }[view]
         if state.calendar_only and label == "Overdue":
-            # The feed does not say whether this work is already submitted.
-            label = "Past dates · check Canvas"
-            labels.remove("Overdue")
-            labels.append(label)
-        if label not in labels:
-            continue
-        groups.setdefault((labels.index(label), label), []).append(task)
-    return [(label, groups[(priority, label)]) for priority, label in sorted(groups)]
+            label = PAST_DATES
+        if label in labels:
+            groups.setdefault(label, []).append(task)
+    if PAST_DATES in groups:
+        groups[PAST_DATES].reverse()
+    return [(label, groups[label]) for label in labels if label in groups]
 
 
-def dashboard(state, now, view="dashboard"):
+def past_page(state, now, groups, page):
+    """Keep every date reachable without overflowing the Discord embed."""
+    size = 8
+    count = sum(len(items) for _, items in groups)
+    if not count:
+        return "No items in this view."
+    pages = (count + size - 1) // size
+    if not 1 <= page <= pages:
+        return f"Found {pages} {'page' if pages == 1 else 'pages'}. Use /overdue to start again."
+    start = (page - 1) * size
+    stop = start + size
     blocks = []
-    for label, items in sections(state, now, view):
+    for label, items in groups:
+        rows = [detail(state, t, now) for t in items[max(0, start) : max(0, stop)]]
+        if rows:
+            blocks.append(f"**{label}  ·  {len(items)}**\n" + "\n".join(rows))
+        start -= len(items)
+        stop -= len(items)
+    if pages > 1:
+        hint = f" · /overdue page:{page + 1}" if page < pages else ""
+        blocks.append(f"Page {page} of {pages}{hint}")
+    return "\n\n".join(blocks)
+
+
+def dashboard(state, now, view="dashboard", *, page=1):
+    blocks = []
+    groups = sections(state, now, view)
+    if view == "overdue":
+        return past_page(state, now, groups, page)
+    calendar_home = state.calendar_only and view == "dashboard"
+    if calendar_home and not any(label in ("Today", "Next 7 days") for label, _ in groups):
+        blocks.append("No upcoming dates to review in the next 7 days on this calendar.")
+    older = 0
+    for label, items in groups:
         if label == "Recently submitted":
             items.sort(key=lambda t: -t.submitted)
+        if calendar_home and label in (PAST_DATES, "Manually completed"):
+            cutoff = local(now - 7 * DAY).date()
+            recent = [t for t in items if local(t.deadline).date() >= cutoff]
+            if label == PAST_DATES:
+                older = len(items) - len(recent)
+            items = recent
+            if not items:
+                continue
         rows = [detail(state, t, now) for t in items[: (4 if view == "dashboard" else 16)]]
         if len(items) > len(rows):
-            rows.append(f"+{len(items) - len(rows)} more · use /work")
+            command = "/overdue" if calendar_home and label == PAST_DATES else "/work"
+            rows.append(f"+{len(items) - len(rows)} more · use {command}")
         blocks.append(f"**{label}  ·  {len(items)}**\n" + "\n".join(rows))
-    while len("\n\n".join(blocks)) > 3800:
-        blocks[-1:] = []
-        if not blocks:
-            return "More coursework than fits here. Browse with /work."
-        if len("\n\n".join(blocks)) <= 3800:
-            blocks.append("More coursework · use /work")
+    if older:
+        noun = "date" if older == 1 else "dates"
+        blocks.append(f"{older} older {noun} · review with /overdue")
+    if len("\n\n".join(blocks)) > 3800:
+        fallback = "More coursework · use /work"
+        while len("\n\n".join([*blocks, fallback])) > 3800:
+            blocks.pop()
+        blocks.append(fallback)
     return "\n\n".join(blocks) or "No items in this view."
 
 
@@ -258,7 +326,7 @@ def eligible(state, t, now):
     action = state.controls.get(t.key, {})
     if action.get("mute") or action.get("until", 0) > now:
         return False
-    return not (t.deadline and t.deadline <= now and (state.calendar_only or not state.overdue))
+    return not (t.past(now) and (state.calendar_only or not state.overdue))
 
 
 def summary(state, now):

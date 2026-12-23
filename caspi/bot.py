@@ -15,7 +15,7 @@ from .canvas import Canvas
 from .core import MANILA, Notice, dashboard, detail
 from .delivery import ROUTES, Delivery, card, configure, other_admins
 from .health import heartbeat
-from .service import Monitor, feed_line, status
+from .service import Monitor, calendar_coverage, feed_line, status
 
 logger = logging.getLogger(__name__)
 
@@ -245,11 +245,12 @@ def register(client):
             ephemeral=True,
         )
 
-    async def show(i, view):
+    async def show(i, view, *, page=1):
         if not s.checked:
             return await reply(i, "No successful Canvas check yet. Use /setup or /status.")
         title = "Past dates" if client.calendar_url and view == "overdue" else view.title()
-        text = status(s, now()) + "\n\n" + dashboard(s, now(), view)
+        clock = now()
+        text = status(s, clock) + "\n\n" + dashboard(s, clock, view, page=page)
         await i.response.send_message(embed=card("Caspi  ·  " + title, text), ephemeral=True)
 
     @tree.command(name="dashboard", description="Show your current dashboard privately")
@@ -264,9 +265,10 @@ def register(client):
     async def week(i: discord.Interaction):
         await show(i, "week")
 
-    @tree.command(description="Review overdue and closed work")
-    async def overdue(i: discord.Interaction):
-        await show(i, "overdue")
+    @tree.command(description="Review past calendar dates or overdue and closed work")
+    @app.describe(page="Page of results, starting at 1")
+    async def overdue(i: discord.Interaction, page: app.Range[int, 1] = 1):
+        await show(i, "overdue", page=page)
 
     @tree.command(description="See recently changed course materials and announcements")
     async def recent(i: discord.Interaction):
@@ -290,6 +292,8 @@ def register(client):
     )
     async def health(i: discord.Interaction):
         details = [status(s, now()), s.delivery_error]
+        if s.calendar_only:
+            details.append(calendar_coverage(s))
         if not client.configured():
             details.append("Finish /setup in your server.")
         if s.restricted:
@@ -396,10 +400,7 @@ def register(client):
         if i.user.id != client.owner:
             return []
         options = []
-        for t in sorted(
-            s.tasks.values(),
-            key=lambda t: (s.status(t) in ("submitted", "excused", "manual"), t.deadline or 10**12),
-        ):
+        for t in s.work_items(now()):
             name = f"{s.courses[t.course]} · {t.name}"
             if current.lower() in name.lower():
                 options.append(app.Choice(name=name[:100], value=t.key))

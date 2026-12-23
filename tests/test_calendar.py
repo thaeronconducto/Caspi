@@ -139,3 +139,107 @@ class CalendarCheck(IsolatedAsyncioTestCase):
             self.assertIn("Calendar connected", result.getvalue())
             self.assertNotIn("private_link", result.getvalue())
             self.assertNotIn("Programming project", result.getvalue())
+
+
+class CalendarViews(IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.state = State()
+        self.monitor = Monitor(
+            self.state, CalendarFeed(session(calendar()), BASE, FEED), AsyncMock(), lambda: None
+        )
+        await self.monitor.tick(at(minute=20))
+        self.project = next(iter(self.state.tasks.values()))
+
+    def add(self, name, date):
+        from dataclasses import replace
+
+        self.state.tasks[name] = replace(self.project, key=name, name=name, due=date)
+
+    def test_old_dates_do_not_fill_the_dashboard_or_week(self):
+        from caspi.core import DAY
+
+        now = at(23)
+        for n in range(23):
+            self.add(f"Old task {n}", now - (n + 8) * DAY)
+        page = dashboard(self.state, now)
+        self.assertIn("No upcoming dates", page)
+        self.assertIn("24 older dates", page)
+        self.assertIn("/overdue", page)
+        self.assertNotIn("Programming project", page)
+        for view in ("today", "week"):
+            self.assertNotIn("Old task", dashboard(self.state, now, view))
+        past = dashboard(self.state, now, "overdue")
+        self.assertIn("Past dates", past)
+        self.assertLess(past.index("Old task 0]"), past.index("Old task 1]"))
+        self.assertNotIn("submitted", past.lower())
+
+    def test_return_after_a_long_weekend(self):
+        now = at(14)
+        self.add("Friday lab", at(11))
+        self.add("Sunday quiz", at(13))
+        self.add("Tuesday report", at(15))
+        page = dashboard(self.state, now)
+        self.assertLess(page.index("Tuesday report"), page.index("Sunday quiz"))
+        self.assertLess(page.index("Sunday quiz"), page.index("Friday lab"))
+        self.assertIn("Programming project", page)
+        self.assertNotIn("Sunday quiz", dashboard(self.state, now, "week"))
+        self.assertNotIn("still open", page)
+        self.assertNotIn("Sunday quiz", next(notices(self.state, now)).body)
+
+    def test_all_day_item_stays_today_through_last_minute(self):
+        self.project.date_only = True
+        self.project.due = at(hour=23, minute=59)
+        before_midnight = self.project.due + 30
+        self.assertIn("Today", dashboard(self.state, before_midnight))
+        self.assertIn("Past dates", dashboard(self.state, at(8, 0)))
+
+    async def test_counts_include_other_entries_without_disclosing_personal_events(self):
+        from caspi.service import calendar_coverage
+
+        self.project.date_only = True
+        text = calendar_coverage(self.state)
+        self.assertIn("2 calendar entries", text)
+        self.assertIn("1 dated", text)
+        self.assertIn("1 without", text)
+        self.assertNotIn("Office hours", text)
+        self.assertNotIn("Programming project", text)
+        self.assertNotIn("fake_private_link", text)
+
+    async def test_date_change_shows_previous_and_new_times(self):
+        old = self.project.due
+        self.project.due = at(8)
+        await self.monitor.tick(at(minute=26))
+        msg = next(
+            c.args[0]
+            for c in self.monitor.output.publish.call_args_list
+            if c.args[0].title == "Dates changed"
+        )
+        self.assertIn(f"<t:{at(8)}:f>", msg.body)
+        self.assertIn(f"<t:{old}:f>", msg.body)
+
+    def test_all_24_dates_remain_reachable_in_three_pages(self):
+        for n in range(23):
+            self.add(f"Task {n}", at(n + 1, 13))
+        pages = [dashboard(self.state, at(24), "overdue", page=p) for p in (1, 2, 3)]
+        self.assertIn("Page 1 of 3", pages[0])
+        self.assertIn("/overdue page:2", pages[0])
+        self.assertNotIn("/overdue page:4", pages[2])
+        self.assertIn("Task 22]", pages[0])
+        for task in self.state.tasks.values():
+            self.assertEqual("".join(pages).count("[" + task.name + "]"), 1)
+        self.assertIn("3 pages", dashboard(self.state, at(24), "overdue", page=4))
+
+    async def test_getting_a_precise_time_is_a_change_even_if_it_is_2359(self):
+        self.project.due = at(hour=23, minute=59)
+        self.project.date_only = True
+        api = session(calendar("20261207T155900Z"))
+        self.monitor.canvas = CalendarFeed(api, BASE, FEED)
+        await self.monitor.tick(at(minute=25))
+        updates = [
+            c.args[0]
+            for c in self.monitor.output.publish.call_args_list
+            if c.args[0].title == "Dates changed"
+        ]
+        self.assertEqual(len(updates), 1)
+        self.assertIn("previously 07 Dec · time unknown", updates[0].body)
+        self.assertIn(f"<t:{at(hour=23, minute=59)}:f>", updates[0].body)

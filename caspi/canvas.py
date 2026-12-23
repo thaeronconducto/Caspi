@@ -58,6 +58,7 @@ class Snapshot:
     tasks: dict = field(default_factory=dict)
     feed: dict = field(default_factory=dict)
     restricted: list = field(default_factory=list)
+    calendar_entries: int | None = None
 
 
 class Canvas:

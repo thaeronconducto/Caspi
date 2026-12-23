@@ -19,6 +19,7 @@ from dotenv import load_dotenv
 from .calendar_feed import CalendarFeed, private_url
 from .canvas import Canvas, CanvasError, assignment
 from .core import MANILA, State, Storage, dashboard, local, notices
+from .service import calendar_coverage
 
 
 def demo():
@@ -74,7 +75,7 @@ async def check(base, token, calendar_url=None):
         if calendar_url:
             snap = await CalendarFeed(session, base, calendar_url).read(State(), int(time.time()))
             print(
-                f"Calendar connected · {len(snap.courses)} course calendars · {len(snap.tasks)} dated requirements"
+                f"Calendar connected · {len(snap.courses)} course calendars · {calendar_coverage(snap)}"
             )
             print(
                 "Calendar only. Submission status, undated work and announcements are unavailable."

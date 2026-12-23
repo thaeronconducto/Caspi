@@ -106,3 +106,25 @@ The student selected Canvas Nudge, Glxphs, chuongCode and Canvas Bot as referenc
 | [Canvas-Discord-Bot · screenshots](https://github.com/samithShetty/Canvas-Discord-Bot#announcements) | Compare the original Canvas announcement with the Discord post, then scroll down to see a daily reminder. |
 | [CourseKnight · video demo](https://devpost.com/software/courseknight) | The project combines course announcements for a server with personal deadline alerts and links to Canvas. |
 | [Canvas Bot · deadline screenshots](https://github.com/bachtran02/Canvas-Bot#commands) | A Discord message that updates in place keeps upcoming deadlines visible on a second monitor. |
+
+## Proposed two-student pilot
+
+The current app runs for one Discord user. Keep the existing setup intact while testing the [limits of the calendar and possible supplements](docs/canvas-sources.md).
+
+### Smallest pilot
+
+Run two copies of Caspi. Each student hosts a copy with a distinct Discord application, bot token, owner ID, personal feed and private data directory. Each can install their app in the same server. If both apps are present, check the app name in the slash command picker. A student who operates their own copy keeps control of their feed. Both copies need a running host. Discord [administrators can access restricted channels](https://docs.discord.com/developers/topics/permissions), so use private delivery for individual details.
+
+### One bot for both students
+
+1. Keep one Discord client and an allowlist of two Discord user IDs. Dispatch every command, autocomplete response and setup button to the caller's own profile. Bind each interaction to its original student and server.
+2. Keep a separate calendar reader, monitor, lock, data directory, dashboard message and delivery queue for each student. Preserve the original owner's preferences and history. A failure, pause or disconnection for one student must leave the other running.
+3. Use DMs for persistent dashboards and reminders, with private command replies. Let each student finish onboarding without creating four server channels. Warn the student if DMs are blocked. Never post a private message to a shared channel as a fallback.
+4. Store feed links outside Discord and Git. Explain that whoever operates a shared host can access the feeds. Allow either student to disconnect and remove their saved data. Use separate instances if that level of trust is unsuitable.
+5. Offer an optional shared study summary only after both students agree. Start with counts by day. Keep titles, links, extensions and completion private. If either turns off sharing, stop publishing and remove the shared summary.
+
+**Acceptance test.** Give two profiles the same assignment ID with different personal due dates. Mark one done, mute the other course, then restart and simulate one unavailable feed. Each student should retain their own dates, settings and history. Neither user should be able to query or autocomplete the other's coursework. A third user should see no personal data. Check DM failure, profile removal and withdrawal from sharing.
+
+### Improve coverage before expanding
+
+Start with one real upcoming assignment and compare its date, time and link with the student's Canvas page. In calendar mode, consider a private reminder time for date-only work and a one-time check when an upcoming item vanishes from successive successful feeds. Keep those distinct from a confirmed submission. Verify that one course offers announcements RSS before building a reader. If falling back to Canvas notification emails, accept only selected notifications with the student's permission. Resolve conflicts by linking to Canvas for review. Moving from calendar links to a shared Canvas API application requires [per-user OAuth](https://developerdocs.instructure.com/services/canvas/oauth2/file.oauth).

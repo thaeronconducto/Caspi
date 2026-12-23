@@ -131,3 +131,45 @@ class Setup(IsolatedAsyncioTestCase):
                 self.assertFalse(await client.tree.interaction_check(unauthorized))
                 self.assertTrue(unauthorized.response.send_message.call_args.kwargs["ephemeral"])
                 self.assertFalse(client.intents.message_content)
+
+    async def test_calendar_coverage_and_history_stay_private_and_work_prioritizes_upcoming(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import AsyncMock, patch
+
+        from caspi.bot import Caspi
+        from caspi.core import Storage
+        from tests.test_flow import at, project
+
+        base = "https://canvas.example.org"
+        with TemporaryDirectory() as root, patch("caspi.bot.now", return_value=at(20)):
+            client = Caspi(
+                1,
+                Storage(root, 1, base),
+                base,
+                None,
+                calendar_url=base + "/feeds/calendars/user_private.ics",
+            )
+            async with client:
+                interaction = SimpleNamespace(
+                    user=Member(1),
+                    response=SimpleNamespace(is_done=lambda: False, send_message=AsyncMock()),
+                )
+                state = client.state
+                state.student, state.checked = -1, at(20)
+                state.courses = {"23": "Class"}
+                state.calendar_entries = 12
+                for day in list(range(1, 11)) + [21]:
+                    task = project(id=day, name=f"Lab {day}")
+                    task.due, task.close, task.status = at(day), None, "unknown"
+                    state.tasks[task.key] = task
+                await client.tree.get_command("status").callback(interaction)
+                sent = interaction.response.send_message
+                self.assertTrue(sent.call_args.kwargs["ephemeral"])
+                self.assertIn("12 calendar entries · 11 dated requirements", sent.call_args.args[0])
+                await client.tree.get_command("overdue").callback(interaction, page=2)
+                self.assertTrue(sent.call_args.kwargs["ephemeral"])
+                self.assertIn("Page 2 of 2", sent.call_args.kwargs["embed"].description)
+                self.assertEqual(
+                    [t.name for t in state.work_items(at(20))[:3]],
+                    ["Lab 21", "Lab 10", "Lab 9"],
+                )

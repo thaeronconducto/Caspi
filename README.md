@@ -36,6 +36,8 @@ Run the following command from the project directory. Check the school address s
 If the check succeeds, compare the counts with your Canvas calendar before relying on alerts. Only courses with recognizable, dated coursework in the feed are counted. To run the bot, set `CANVAS_CALENDAR_URL` in the local `.env` file described below and leave `CANVAS_TOKEN` empty. The feed must come from the configured `CANVAS_URL` site. Use a separate data directory if you change sources.
 
 - Caspi imports dated assignments and quizzes it can identify, skips personal calendar events and watches for changed dates. Feed updates can lag behind Canvas.
+- Check `/status` to compare total calendar entries with recognized coursework and see how many requirements lack an exact time. The course count covers only courses represented by that work. See [what the feed can tell you](docs/canvas-sources.md).
+- The dashboard highlights the coming week and the previous seven days for review. Open `/overdue` to browse past dates from newest to oldest, eight per page. Use `/overdue page:2` for the next page. Calendar dates never establish a missed submission.
 - Use `/work` and choose **done** to stop reminders locally. Past dates stay available for review while the feed includes them. Caspi cannot verify submissions or late availability from a calendar.
 - A date without a time appears in the summary without an hourly alert. Announcements, messages, files, undated assignments and modules require approved API access.
 - If your institution also limits calendar sharing, ask your Canvas administrator about approved integration options.

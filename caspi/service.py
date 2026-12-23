@@ -28,7 +28,7 @@ def differences(state, snap, now):
             label = "New coursework"
         elif old.status != "redo" and t.status == "redo":
             label = "Redo requested"
-        elif old.due != t.due or old.close != t.close:
+        elif old.due != t.due or old.close != t.close or old.date_only != t.date_only:
             label = "Dates changed"
         elif old.status != "submitted" and t.status == "submitted":
             label = "Submission received"
@@ -37,7 +37,10 @@ def differences(state, snap, now):
         else:
             continue
         route = "dm" if label == "Submission received" else "course-updates"
-        grouped[route, label].append(detail(snap_view(snap), t, now))
+        body = detail(snap_view(snap), t, now)
+        if state.calendar_only and label == "Dates changed":
+            body += f" · previously {old.due_text()}"
+        grouped[route, label].append(body)
     for key, item in snap.feed.items():
         if state.muted.get(item["course"]) or state.feed.get(key) == item:
             continue
@@ -60,6 +63,19 @@ def snap_view(snap):
     return State(courses=snap.courses)
 
 
+def calendar_coverage(snapshot):
+    total = snapshot.calendar_entries
+    untimed = sum(t.date_only for t in snapshot.tasks.values())
+    entries = ""
+    if total is not None:
+        entries = f"{total} calendar {'entry' if total == 1 else 'entries'} · "
+    count = len(snapshot.tasks)
+    return (
+        f"{entries}{count} dated {'requirement' if count == 1 else 'requirements'}"
+        f" · {untimed} without an exact time"
+    )
+
+
 def status(state, now):
     mode = state.mode(now).title()
     last = f"<t:{state.checked}:R>" if state.checked else "never"
@@ -74,7 +90,8 @@ def status(state, now):
         note += f"\n⚠️ Stale · {state.error}"
     if state.delivery_error:
         note += "\n⚠️ Some notifications could not be delivered. See /status."
-    return f"**{mode}** · {len(state.courses)} courses · Last check {last}{note}"
+    source = "course calendars" if state.calendar_only else "courses"
+    return f"**{mode}** · {len(state.courses)} {source} · Last check {last}{note}"
 
 
 class Monitor:
@@ -143,6 +160,7 @@ class Monitor:
             if t.status in ("submitted", "redo", "excused"):
                 s.controls.get(key, {}).pop("done", None)
         s.courses, s.tasks, s.feed = snap.courses, snap.tasks, snap.feed
+        s.calendar_entries = snap.calendar_entries
         s.student, s.restricted, s.checked = snap.student, snap.restricted, now
         s.sent = {k: v for k, v in s.sent.items() if now - v < 60 * DAY}
         if returning:

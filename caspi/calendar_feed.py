@@ -114,7 +114,9 @@ class CalendarFeed:
         snap = Snapshot(self.student)
         try:
             cal = Calendar.from_ical(bytes(body))
-            for event in cal.walk("VEVENT"):
+            events = cal.walk("VEVENT")
+            snap.calendar_entries = len(events)
+            for event in events:
                 match = coursework(self.base, event)
                 if match:
                     name, task = match
