@@ -2,6 +2,8 @@
 
 Caspi is a personal Discord bot that checks Canvas for coursework, keeps a seven-day dashboard up to date and reminds you about outstanding submissions. It runs as a single-student process. Live access depends on the permissions your school grants.
 
+[Current roadmap](PLANNING.md#current-roadmap) · [Sprint 1 checklist](https://github.com/thaeronconducto/Caspi/issues/1) · [How to delegate a task](PLANNING.md#working-together)
+
 ## Try it offline
 
 From the repository folder on macOS or Linux, use Python 3.14 to create a local environment once.
